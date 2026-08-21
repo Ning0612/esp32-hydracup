@@ -3,7 +3,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-espressif32%406.10-orange?logo=platformio)](https://platformio.org)
 [![ESP32](https://img.shields.io/badge/Board-ESP32-red?logo=espressif)](https://www.espressif.com/en/products/socs/esp32)
 [![ESP-IDF](https://img.shields.io/badge/Framework-ESP--IDF-blue?logo=espressif)](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/)
-[![Version](https://img.shields.io/badge/Version-0.5.0-brightgreen)](include/version.h)
+[![Version](https://img.shields.io/badge/Version-0.7.9-brightgreen)](include/version.h)
 [![CI](https://github.com/Ning0612/esp32-hydracup/actions/workflows/ci.yml/badge.svg)](https://github.com/Ning0612/esp32-hydracup/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
@@ -202,12 +202,12 @@ Full API reference: [docs/api.md](docs/api.md)
 | [docs/guides/calibration.md](docs/guides/calibration.md) | Scale calibration |
 | [docs/guides/configuration.md](docs/guides/configuration.md) | All settings explained |
 | [docs/guides/discord-setup.md](docs/guides/discord-setup.md) | Discord Webhook setup |
-| [docs/releases/v0.5.0.md](docs/releases/v0.5.0.md) | Cup-aware reminders, unified WebUI, LINE/LIFF sync, and history backfill |
+| [docs/releases/](docs/releases/) | Release notes, v0.2.0 through the current v0.7.9 |
 
 The companion Cloudflare/LINE service is maintained in the private
-[`hydracup-service`](https://github.com/Ning0612/hydracup-service) repository. Firmware `v0.5.0`
-and service protocol v1 form the current tested pair; see the service user guide for pairing and
-hosted LIFF operation.
+[`hydracup-service`](https://github.com/Ning0612/hydracup-service) repository. Firmware `v0.5.0+`
+(currently `v0.7.9`) and service protocol v1 remain the tested pairing; see the service user guide
+for pairing and hosted LIFF operation.
 
 ## License
 

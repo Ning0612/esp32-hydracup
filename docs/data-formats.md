@@ -64,6 +64,11 @@ ESP-IDF `nvs_flash` 儲存於 NVS flash 分割區（0x9000，20 KB）。`ConfigM
 | `wifi_ssid` | string | `""` | `wifiSsid` |
 | `wifi_pass` | string | `""` | `wifiPassword` |
 | `webhook_url` | string | `""` | `discordWebhookUrl` |
+| `cloud_en` | u8 | `0` | `cloudEnabled` |
+| `cloud_url` | string | `""` | `cloudBaseUrl` |
+| `cloud_dev` | string | `""` | `cloudDeviceId` |
+| `cloud_token` | string | `""` | `cloudDeviceToken` |
+| `rem_pause` | string | `""` | `reminderPausedUntilDate` |
 | `rem_en` | u8 | `1` | `reminderEnabled` |
 | `rem_interval` | u32 | `60` | `reminderIntervalMin` |
 | `rem_alert_to` | u32 | `60` | `reminderAlertTimeoutSec` |

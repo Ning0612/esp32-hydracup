@@ -1,6 +1,6 @@
 # Modules
 
-HydraCup 共有 21 個模組，位於 `lib/` 目錄下。每個模組對應一個 `.h` 標頭與 `.cpp` 實作；
+HydraCup 共有 25 個模組，位於 `lib/` 目錄下。每個模組對應一個 `.h` 標頭與 `.cpp` 實作；
 其中 `Hal`、`HttpAuth`、`HttpServerSupport` 是 ESP-IDF runtime 與 HTTP 安全邏輯的共用基礎模組。
 
 ---
@@ -204,6 +204,8 @@ API 完整文件見 [api.md](api.md)。
 | `setEventLogger(EventLogger* el)` | 注入 EventLogger 依賴 |
 | `setTimeManager(TimeManager* tm)` | 注入 TimeManager 依賴 |
 | `setCounterPersistence(DrinkCounterPersistence* store)` | 替換每日計數器持久化 port；預設使用 ESP-IDF NVS counter store |
+| `setMqttPublisher(MqttPublisher* value)` | 注入 MqttPublisher 依賴，飲水/補水事件同時發布 MQTT 狀態 |
+| `setCloudSyncClient(CloudSyncClient* value)` | 注入 CloudSyncClient 依賴，飲水/補水事件排入雲端 outbox |
 | `getCupState()` | 取得目前 `CupState` |
 | `getTodayTotalMl()` | 取得今日累計飲水量（ml） |
 | `getLastDrinkMl()` | 取得上次飲水量（ml） |
@@ -216,9 +218,35 @@ API 完整文件見 [api.md](api.md)。
 
 ---
 
+## ReminderCore
+
+**職責**：framework-independent 的提醒狀態機（`WAITING_FOR_CUP` / `COUNTING` /
+`PAUSED_CUP_AWAY` / `ALERTED` / `SNOOZED` / `PAUSED_TODAY` / `DISABLED`），只依賴傳入的
+`nowMs` 與杯況，不接觸硬體或 NVS，供 native 測試使用。
+
+**位置**：`lib/ReminderCore/`
+
+| 方法 | 說明 |
+|------|------|
+| `init(uint32_t intervalMs, bool enabled, uint32_t nowMs = 0)` | 設定提醒間隔與啟用狀態 |
+| `update(uint32_t nowMs, bool cupStable)` | 依目前時間與杯況推進狀態機 |
+| `onDrinkConfirmed(uint32_t nowMs, bool cupStable)` | 確認飲水後重新開始倒數 |
+| `setEnabled(bool enabled, uint32_t nowMs)` | 啟用/停用提醒 |
+| `setIntervalMs(uint32_t intervalMs, uint32_t nowMs, bool cupStable)` | 動態更新提醒間隔 |
+| `snooze(uint32_t durationMs, uint32_t nowMs, bool cupStable)` | 稍後提醒，暫緩指定時長 |
+| `setPausedToday(bool paused, uint32_t nowMs, bool cupStable)` | 今日暫停/恢復提醒 |
+| `state()` | 取得目前 `ReminderState` |
+| `remainingMs(uint32_t nowMs)` | 取得剩餘倒數（ms） |
+| `consumeAlertStarted()` | 取出並清除「本次剛進入 alerted」旗標，供蜂鳴觸發使用 |
+| `stateName(ReminderState state)`（static） | 狀態列舉轉字串，供除錯/日誌使用 |
+
+---
+
 ## ReminderManager
 
-**職責**：只累積水杯穩定放置的主動時間；杯子拿走時暫停，放回後續算剩餘時間。到期後維持 alerted 狀態，只有有效喝水事件才重新計時；補水或無效重量變化不會重置。
+**職責**：ESP32 adapter，將 `ReminderCore` 接到 `AppState` 與 `BuzzerController`；只累積
+水杯穩定放置的主動時間，杯子拿走時暫停，放回後續算剩餘時間。到期後維持 alerted 狀態，
+只有有效喝水事件才重新計時；補水或無效重量變化不會重置。
 
 **位置**：`lib/ReminderManager/`
 
@@ -341,6 +369,41 @@ MQTT client 由 ESP-IDF 負責重連；payload 先進入固定大小 queue，再
 
 ---
 
+## CloudSyncClient
+
+**職責**：以持久 FreeRTOS worker 透過 HTTPS 將已確認的飲水／補水事件送往獨立的 HydraCup
+Service（LINE／LIFF 前端），並接收 server 下發的 command（如調整目標、暫停提醒）。事件先
+寫入 LittleFS durable outbox，ACK 後才移除；outbox 不可用時退回 8 筆 NVS emergency overflow。
+同時負責裝置與 WebUI 的配對（產生 8 碼、10 分鐘有效的配對碼）與可跨重啟續傳的歷史補傳。
+
+**位置**：`lib/CloudSyncClient/`
+
+| 方法 | 說明 |
+|------|------|
+| `init(AppState&, AppConfig&, ConfigManager&, EventLogger&, bool logFsOk)` | 初始化 worker task、mutex 與 NVS 狀態還原 |
+| `updateStatus(const CloudDeviceStatus& status)` | 更新下一次同步要送出的裝置狀態快照 |
+| `enqueueDrink(...)` / `enqueueRefill(...)` | 將飲水／補水事件排入 durable outbox |
+| `receiveCommand(CloudCommand& command)` | 取出一筆待處理的 server command |
+| `acknowledgeCommand(...)` | 回報 command 套用結果（ACK） |
+| `persistSettings(const CloudAppliedSettings&)` | 持久化 command 套用後的設定 |
+| `configure(const AppConfig& config)` | 設定變更時重新載入連線參數 |
+| `setConnectivity(bool connected)` | 由 WiFiManager 更新連線狀態 |
+| `isConfigured()` | 是否已設定 `cloudEnabled` + `cloudBaseUrl` |
+| `lastSyncOk()` / `lastSyncAgeSec()` / `lastHttpStatus()` | 最近一次同步結果 |
+| `pendingEvents()` / `droppedEvents()` | 待送事件數／因儲存失敗丟棄的事件數 |
+| `pairingCode()` | 取得目前顯示中的 WebUI 配對碼（未綁定時有效） |
+| `tokenHash()` | 取得 device token 的 SHA-256（供 WebUI 顯示，不外流 raw token） |
+| `requestHistoryBackfill()` | 啟動／繼續歷史補傳背景工作 |
+| `historyBackfillRunning()` / `historyBackfillState()` | 查詢補傳進度（`idle`/`queued`/`uploading`/`retrying`/`complete`） |
+| `historyBackfillUploadedDays()` / `historyBackfillHttpStatus()` | 補傳統計與最近一次 HTTP status |
+
+**持久化**：NVS 命名空間 `cloud_sync`；outbox 存於 `/logfs/cloud/outbox.jsonl`。背景 worker
+每 15 秒同步一次，新事件或 command ACK 會要求提早同步。完整協定與資料格式見
+[data-formats.md](data-formats.md#命名空間cloud_sync) 與
+[architecture.md](architecture.md)。
+
+---
+
 ## OtaUpdater
 
 **職責**：從 GitHub Releases 檢查版本並以 `esp_https_ota` 寫入備用 app slot。
@@ -429,6 +492,24 @@ v0.7.6 曾推測為 OTA task stack 不足而由 10 KB 提高到 16 KB，**那不
 | `logDrink(const std::string& ts, float amountMl, float totalMl, TimeManager* tm)` | 將飲水記錄送入非同步 log queue |
 
 日誌格式與路徑規則見 [data-formats.md](data-formats.md)。
+
+---
+
+## HistoryMaintenance
+
+**職責**：提供「清除飲水紀錄」的開機時清除流程。刻意延後到下次開機才執行——執行中清除
+需要對抗每一個仍在寫入待清除資料的來源（EventLogger 佇列、計數器儲存、NVS restore、Cloud
+sync 批次），而開機當下這些都還不存在，清除因此是一條沒有併發的直線。不是 class，是自由函式。
+
+**位置**：`lib/HistoryMaintenance/`
+
+| 函式 | 說明 |
+|------|------|
+| `history_request_clear()` | 記錄清除請求，供下次開機執行；無法寫入時回傳 false |
+| `history_apply_pending_clear()` | 開機時呼叫一次；有待清除請求才會格式化 `logfs` 並歸零計數器，執行順序為 NVS 計數先、logfs 格式化後 |
+
+完整流程與為何延後到開機見 [api.md](api.md#post-apilogsclear) 的
+「為什麼在開機時清除」一節。
 
 ---
 

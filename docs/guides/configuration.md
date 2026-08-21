@@ -70,13 +70,17 @@ HX711 讀值先經過 10 筆 moving average；系統每 100 ms 取樣一次，�
 | 啟用 NTP | `ntpEnabled` | true | 關閉後時間戳將無效 |
 | NTP 伺服器 1 | `ntpServer1` | `"pool.ntp.org"` | 主要 NTP 伺服器 |
 | NTP 伺服器 2 | `ntpServer2` | `"time.google.com"` | 備用 NTP 伺服器 |
-| 時區標籤 | `timezone` | `"Asia/Taipei"` | 顯示與儲存用的說明文字 |
+| 時區偏移 | `timezoneOffsetSec` | `28800`（UTC+8） | 實際生效的 UTC 偏移秒數；`POST /api/config` 唯一可調整的時區欄位 |
 
-**時區設定**：`timezone` 欄位僅作為說明性標籤儲存於 NVS，**不會自動影響時區偏移**。
-實際的 UTC 偏移由 `timezoneOffsetSec`（預設 +28800，即 UTC+8）與
-`daylightOffsetSec`（預設 0）決定，`TimeManager` 會透過 ESP-IDF `esp_sntp_*` API
-同步時間，並以 `TZ` 環境設定產生本地時間。若 NTP 未同步，飲水記錄的時間戳會以
-`"boot+<ms>ms"` 格式儲存，日誌存在 `drink-unsynced.jsonl`。
+**時區設定**：實際的 UTC 偏移由 `timezoneOffsetSec`（預設 +28800，即 UTC+8）與
+`daylightOffsetSec`（預設 0，目前無 API 欄位可調整）決定，`TimeManager` 會透過 ESP-IDF
+`esp_sntp_*` API 同步時間，並以 `TZ` 環境設定產生本地時間。若 NTP 未同步，飲水記錄的時間戳
+會以 `"boot+<ms>ms"` 格式儲存，日誌存在 `drink-unsynced.jsonl`。
+
+> `AppConfig` 內部另有一個 `timezone`（字串標籤，預設 `"Asia/Taipei"`）欄位會持久化到 NVS
+> （key `tz`，見 [data-formats.md](../data-formats.md#命名空間water_config)），但目前**沒有
+> 對應的 `/api/config` 欄位**，WebUI 也不會讀寫它——只是尚未接上前端的既有欄位，不影響實際
+> 時區行為。
 
 ---
 
@@ -157,6 +161,31 @@ token 不會交給瀏覽器。service 確認後才持久化 `hist_cursor`，所�
 
 ---
 
+## MQTT
+
+MQTT 用於將飲水進度發布到既有的 home automation 系統（如 Home Assistant），與 Cloud sync
+彼此獨立、互不影響。連線由 `esp_mqtt_client` 負責重連，變更後需重新啟動。
+
+| 設定 | API 欄位 | 預設值 | 說明 |
+|------|---------|-------|------|
+| 啟用 MQTT | `mqttEnabled` | false | 開啟後才會連線並發布狀態 |
+| Broker 位址 | `mqttBrokerHost` | `""` | MQTT broker 主機名稱或 IP |
+| Broker 埠號 | `mqttBrokerPort` | 1883 | 未加密 MQTT 埠；ESP32 目前不支援 TLS MQTT |
+| 使用者名稱 | `mqttUsername` | `""` | broker 需要驗證時填入 |
+| 密碼 | `mqttPassword` | `""` | broker 密碼（API 回應中以 `****` 顯示） |
+| Client ID | `mqttClientId` | `"hydracup-device"` | MQTT client identifier |
+| Heartbeat 間隔 | `mqttHeartbeatSec` | 60 秒 | 無事件時仍定期重新發布狀態的間隔 |
+
+**Topic 與 payload**：狀態發布到 `hydracup/status`（retained），payload 包含 `current_ml`、
+`goal_ml`、`pct`、`event`（`"status"` 或飲水/補水事件名）與已同步時的 `device_time`。連線
+狀態以 `hydracup/availability`（retained，LWT）發布 `{"online": true/false}`，斷線時由
+broker 自動送出 `offline`。
+
+裝置首頁「03 裝置狀態」的 `MQTT 連線` 對應 `mqtt_connected`；`GET /api/status` 另回傳
+`mqtt_configured`。更新韌體期間 MQTT 心跳會暫停，詳見 [architecture.md](../architecture.md)。
+
+---
+
 ## AP 模式設定
 
 | 設定 | API 欄位 | 預設值 | 說明 |
@@ -179,7 +208,7 @@ curl -b cookies.txt -H "X-CSRF-Token: <session-csrf-token>" \
     "reminderIntervalMin": 45,
     "buzzerVolumePercent": 70,
     "ntpServer1": "pool.ntp.org",
-    "timezone": "Asia/Taipei"
+    "timezoneOffsetSec": 28800
   }' \
   http://192.168.1.100/api/config
 ```

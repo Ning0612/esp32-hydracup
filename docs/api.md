@@ -112,6 +112,7 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
 {
   "ok": true,
   "mode": "normal",
+  "app_version": "0.7.9",
   "wifi_connected": true,
   "ip": "192.168.1.100",
   "ntp_synced": true,
@@ -123,14 +124,25 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "drink_count_today": 5,
   "last_drink_ml": 230.0,
   "next_reminder_sec": 1800,
+  "reminder_state": "COUNTING",
+  "last_drink_at": "2025-02-18T15:45:20+08:00",
+  "cloud_configured": true,
+  "cloud_last_ok": true,
+  "cloud_pending_events": 0,
+  "cloud_last_sync_age_sec": 8,
+  "cloud_last_http_status": 200,
+  "cloud_queue_drops": 0,
   "cloud_history_backfill_state": "complete",
   "cloud_history_backfill_running": false,
   "cloud_history_backfill_uploaded_days": 45,
   "cloud_history_backfill_http_status": 200,
+  "cloud_pairing_code": "",
   "webhook_configured": true,
   "webhook_last_ok": true,
   "discord_worker_ready": true,
   "discord_queue_drops": 0,
+  "mqtt_configured": false,
+  "mqtt_connected": false,
   "hw_hx711": true,
   "hw_oled": true,
   "hw_fs": true,
@@ -147,6 +159,7 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
 | 欄位 | 型別 | 說明 |
 |------|------|------|
 | `mode` | string | `"normal"` 或 `"ap"` |
+| `app_version` | string | 目前執行韌體版本（`APP_VERSION`） |
 | `wifi_connected` | bool | WiFi 連線狀態 |
 | `ip` | string | 目前 IP 位址 |
 | `ntp_synced` | bool | NTP 時間同步狀態 |
@@ -158,14 +171,25 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
 | `drink_count_today` | uint32 | 今日飲水次數 |
 | `last_drink_ml` | float | 上次飲水量（ml） |
 | `next_reminder_sec` | uint32 | 下次提醒倒數（秒） |
+| `reminder_state` | string | `ReminderCore` 狀態名稱，如 `COUNTING`、`ALERTED`、`SNOOZED` |
+| `last_drink_at` | string | 上次飲水時間戳（ISO-8601 或未同步時的 `boot+<ms>ms`） |
+| `cloud_configured` | bool | Cloud sync 已設定（`cloudEnabled` + `cloudBaseUrl`） |
+| `cloud_last_ok` | bool | 最近一次雲端同步是否成功 |
+| `cloud_pending_events` | uint32 | durable outbox 中待送事件數 |
+| `cloud_last_sync_age_sec` | uint32 | 距最近一次成功同步的秒數 |
+| `cloud_last_http_status` | int | 最近一次同步 HTTP status；尚未送出為 0 |
+| `cloud_queue_drops` | uint32 | 因儲存空間不足而丟棄的事件累計數 |
 | `cloud_history_backfill_state` | string | `idle`、`queued`、`uploading`、`retrying` 或 `complete` |
 | `cloud_history_backfill_running` | bool | 歷史補傳背景工作是否仍會繼續 |
 | `cloud_history_backfill_uploaded_days` | uint32 | 本次開機／工作已由 service 確認的日期數 |
 | `cloud_history_backfill_http_status` | int | 最近一次歷史補傳 HTTP status；尚未送出為 0 |
+| `cloud_pairing_code` | string | 裝置未綁定時顯示的 8 碼配對碼（10 分鐘有效）；已綁定或未設定時為空字串 |
 | `webhook_configured` | bool | Webhook URL 已設定 |
 | `webhook_last_ok` | bool | 最後一次 Webhook 是否成功 |
 | `discord_worker_ready` | bool | 持久 Discord worker 已建立 |
 | `discord_queue_drops` | uint32 | Discord Queue 滿或不可用的累計丟棄數 |
+| `mqtt_configured` | bool | MQTT 已設定（`mqttEnabled`） |
+| `mqtt_connected` | bool | MQTT broker 目前是否已連線 |
 | `hw_hx711` | bool | HX711 初始化成功 |
 | `hw_oled` | bool | OLED 初始化成功 |
 | `hw_fs` | bool | webfs 初始化成功 |
@@ -193,6 +217,10 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "wifiPasswordSet": true,
   "discordWebhookUrl": "https://discord.com/api/webhooks/123/****",
   "reminderEnabled": true,
+  "cloudEnabled": true,
+  "cloudBaseUrl": "https://hydracup-service.pages.dev",
+  "cloudDeviceId": "hydracup-a1b2c3",
+  "cloudDeviceTokenHash": "9f2c...ab01",
   "reminderIntervalMin": 60,
   "reminderAlertTimeoutSec": 60,
   "dailyGoalMl": 2000,
@@ -203,7 +231,15 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "ntpEnabled": true,
   "ntpServer1": "pool.ntp.org",
   "ntpServer2": "time.google.com",
-  "timezone": "Asia/Taipei",
+  "timezoneOffsetSec": 28800,
+  "mqttEnabled": false,
+  "mqttBrokerHost": "",
+  "mqttBrokerPort": 1883,
+  "mqttUsername": "",
+  "mqttPassword": "****",
+  "mqttPasswordSet": false,
+  "mqttClientId": "hydracup-device",
+  "mqttHeartbeatSec": 60,
   "calibrationFactor": 427.5,
   "cupPresentThresholdGram": 80.0,
   "stableToleranceGram": 3.0,
@@ -212,6 +248,11 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "maxDrinkDeltaMl": 500.0
 }
 ```
+
+`cloudDeviceTokenHash` 是 device token 的 SHA-256（供 Cloudflare allowlist 比對），不是
+raw token；raw token 只存在裝置 NVS，不會透過任何 API 回傳。`timezoneOffsetSec` 為實際生效
+的 UTC 偏移秒數（預設 `28800`，即 UTC+8）；`ntpServer1`/`ntpServer2` 為 NTP 伺服器設定，
+與時區偏移彼此獨立。
 
 ---
 
@@ -234,10 +275,19 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "ntpEnabled": true,
   "ntpServer1": "pool.ntp.org",
   "ntpServer2": "time.google.com",
-  "timezone": "Asia/Taipei",
+  "timezoneOffsetSec": 28800,
   "wifiSsid": "MyWiFi",
   "wifiPassword": "newpassword",
   "discordWebhookUrl": "https://discord.com/api/webhooks/.../token",
+  "cloudEnabled": true,
+  "cloudBaseUrl": "https://hydracup-service.pages.dev",
+  "mqttEnabled": true,
+  "mqttBrokerHost": "mqtt.example.com",
+  "mqttBrokerPort": 1883,
+  "mqttUsername": "hydracup",
+  "mqttPassword": "newpassword",
+  "mqttClientId": "hydracup-device",
+  "mqttHeartbeatSec": 60,
   "cupPresentThresholdGram": 80.0,
   "stableToleranceGram": 3.0,
   "stableDurationMs": 3000,
@@ -245,6 +295,10 @@ Normal Mode 下運行，ESP32 連上 WiFi 後提供。
   "maxDrinkDeltaMl": 500.0
 }
 ```
+
+`cloudBaseUrl` 只接受純 HTTPS origin（不可附加路徑、query 或帳密），且啟用 Cloud sync 時
+裝置時區必須是 `timezoneOffsetSec = 28800`（UTC+8），否則回 `400`；詳見
+[configuration.md](guides/configuration.md#cloud-sync)。
 
 WiFi、NTP、MQTT 或進階感測器設定有異動時，回應會要求重新啟動。
 
